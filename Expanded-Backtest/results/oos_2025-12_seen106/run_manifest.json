@@ -1,0 +1,50 @@
+{
+  "generated_at": "2026-12-03T15:45:15.183513+00:00",
+  "scope": "scenario",
+  "meta": {
+    "universe": "model symbol_map — 106 training symbols",
+    "symbols": 106,
+    "training_symbols": 106,
+    "scenarios": 219,
+    "scenario_names": 170,
+    "strategies": 29,
+    "start": "2025-12-08 19:00:00",
+    "end": "2026-11-17 21:20:00",
+    "scan_days": 345,
+    "oos_start_utc": "2025-12-08T16:00:00+00:00",
+    "oos_start_trt": "2025-12-08 19:00:00",
+    "timeframes": [
+      "15m",
+      "1h",
+      "4h",
+      "5m"
+    ],
+    "source": "D:/1mdatabinance/1m — yalnızca model symbol_map (106 coin)",
+    "stake_tl": 10000.0,
+    "initial_tl": 100000.0,
+    "timezone": "Türkiye saati (UTC+3, kaynak dosyadaki gibi)",
+    "warmup_bars": 200,
+    "max_concurrent_positions": 10,
+    "admission": "OOS başlangıcında boş portföyle kronolojik 10-slot kabul; yalnızca 106 eğitim coin.",
+    "commission": "4,5 bp/side (9 bp round trip).",
+    "slippage": "2 bp/side (4 bp round trip), raw fiyatlara karşı.",
+    "funding": "8 saatte %0,0108 sabit funding; 00:00/08:00/16:00 UTC settlementları, tüm timeframe'ler.",
+    "cost_model": {
+      "commission_bps_per_side": 4.5,
+      "slippage_bps_per_side": 2.0,
+      "funding_pct_per_8h": 0.0108,
+      "funding_settlements_utc": [
+        "00:00",
+        "08:00",
+        "16:00"
+      ]
+    },
+    "unseen_symbol_handling": "Yok; 526 coinin 420 unseen kısmı bu backteste dahil edilmedi.",
+    "raw_candidates_oos": 4264826,
+    "accepted_normal": 249566,
+    "accepted_singular": 85430,
+    "note": "Eğitim coinleriyle sınırlı OOS; 2025-12-08 16:00 UTC sonrası sinyaller."
+  },
+  "normal_trades": 249566,
+  "singular_trades": 85430
+}

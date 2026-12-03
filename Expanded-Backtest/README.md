@@ -99,9 +99,9 @@ workbook sinyallerini yakalama oranını ve kabul edilen işlem eşleşmesini
   slippage + funding); işlem başına ortalama **14,37 TL / 14,20 TL**.
 - Workbook alt kümesiyle doğrulama: %95,3 ham sinyal kapsamı, %45,9 kabul
   eşleşmesi (genişletilmiş evren çok daha büyük olduğundan beklenen).
-- Dashboard: `all-in-dashboard` içindeki 219 Paper ML satırı OOS normal
-  metrikleriyle güncellendi; `index.html` `ROWS`/`META`, CSV/XLSX ve
-  `singular/summary.js` yeniden üretildi.
+- Dashboard: `all-in-dashboard` içindeki 219 Paper ML satırı **106 coinlik
+  eğitim evreni OOS** metrikleriyle güncellendi; `index.html` `ROWS`/`META`,
+  CSV/XLSX ve `singular/summary.js` yeniden üretildi.
 
 ## OOS (model eğitim dışı)
 
@@ -131,6 +131,28 @@ python Expanded-Backtest/reprice_oos.py
 
 Not: 219 senaryo paketlenmiş OOS backtest döneminde pozitif olduğu için seçildi;
 bu seçim yanlılığı OOS sonuçlarında da kısmen devam eder.
+
+## 106 coin (model `symbol_map`) OOS
+
+Paketlenmiş modeller yalnızca **106 sembol** ile eğitildi. 526 coinlik geniş
+evrende `symbol_map` dışındaki 420 coin `NaN` kategoriyle skorlanıyor; bu
+coinlerin 2026 sonuçları maliyet sonrası negatif. Dashboard'daki Paper ML
+satırları artık yalnızca eğitim evreniyle sınırlı bu koşuyu kullanır:
+
+```bash
+python Expanded-Backtest/backtest_seen106.py
+```
+
+- Girdi: `candidates/<SYMBOL>__<tf>.parquet`, yalnızca 106 eğitim sembolü;
+  `signal_time >= 2025-12-08 16:00 UTC`.
+- 10-slot kabul ve singular kural 106 coin evreninde yeniden uygulanır.
+- Çıktı: `results/oos_2025-12_seen106/`.
+- Sonuç: **249.566 normal**, **85.430 singular** işlem (219 senaryo, 106 coin,
+  345 taranan gün).
+- İşlem başına ortalama net getiri: normal **%1,2301**, singular **%0,8738**.
+- Toplam maliyet: normal **3,64M TL**, singular **1,24M TL**; işlem başına
+  ortalama **14,59 TL / 14,51 TL**.
+- Ortalama işlemde kalış: normal **11,14 saat**, singular **10,88 saat**.
 
 ## Notlar
 
