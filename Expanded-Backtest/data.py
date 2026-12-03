@@ -25,9 +25,19 @@ TF_MS = {name: minutes * 60_000 for name, minutes in TF_MINUTES.items()}
 STAKE_TL = 10_000.0
 INITIAL_TL = 100_000.0
 MAX_OPEN = 10
-FEE_RATE = {"5m": 0.001, "15m": 0.001, "1h": 0.001, "4h": 0.0005}
-SLIPPAGE_4H = 0.0002
+# Per-side cost model: 4.5 bp commission + 2 bp slippage.
+# Round trip = 9 bp commission + 4 bp slippage = 13 bp.
+COMMISSION_RATE = 0.00045
+SLIPPAGE_RATE = 0.0002
+# Reasonable constant funding assumption: 0.0108% per 8h funding event
+# (Binance-style 00:00/08:00/16:00 UTC settlements).
 FUNDING_PER_8H = 0.000108
+
+# Legacy aliases kept for older scripts. New cost accounting uses the
+# constants above and charges commission/slippage per side.
+FEE_RATE = {"5m": COMMISSION_RATE, "15m": COMMISSION_RATE,
+            "1h": COMMISSION_RATE, "4h": COMMISSION_RATE}
+SLIPPAGE_4H = SLIPPAGE_RATE
 DATA_END_MS = 1_794_873_600_000 + 3 * 3_600_000  # 2026-11-18 00:00 TRT
 
 NUMERIC_1M = [

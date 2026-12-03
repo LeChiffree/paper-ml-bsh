@@ -2,6 +2,7 @@
 candidates/
 cache/
 results/*.parquet
+results/**/*.parquet
 
 # Python
 __pycache__/

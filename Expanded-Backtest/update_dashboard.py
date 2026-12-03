@@ -16,8 +16,9 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 DASH = Path(r"C:\Users\GIGABAYT\Projects\all-in-dashboard")
-PAYLOAD = HERE / "results" / "singular_results.json"
-MANIFEST = HERE / "results" / "run_manifest.json"
+# Dashboard yalnızca model eğitimi dışı (OOS) dilimi kullanır.
+PAYLOAD = HERE / "results" / "oos_2025-12" / "singular_results.json"
+MANIFEST = HERE / "results" / "oos_2025-12" / "run_manifest.json"
 BOOK = REPO / "PAPER_TRADE_POSITIVE_MODELS_1M_EXECUTION" / "paper_trade_package" / "BACKTEST_POSITIVE_METHODS_1M_EXECUTION.xlsx"
 
 PERIOD_FIELDS = ["profitWeeks", "lossWeeks", "profitMonths", "lossMonths"]
@@ -30,8 +31,11 @@ CSV_FIELDS = [
     ("All Getiri %", "retAll"),
     ("2026 Getiri %", "ret2026"),
     ("İşlem Sayısı", "trades"),
+    ("Toplam Taranan Gün Sayısı", "scanDays"),
+    ("Gün Başına Ort. İşlem", "tradesPerDay"),
     ("Karlı/Zararlı İşlem", "winRatio"),
     ("Karlı İşlem Ort. Süre (saat)", "winHoldH"),
+    ("Ort İşlem Duruş Süresi (saat)", "holdH"),
     ("Karlı Gün", "profitDays"),
     ("Karsız Gün", "lossDays"),
     ("Gün Oranı", "dayRatio"),
@@ -44,13 +48,14 @@ CSV_FIELDS = [
 ]
 
 NUMERIC_FIELDS = {
-    "retAll", "ret2026", "winRatio", "winHoldH",
+    "retAll", "ret2026", "winRatio", "winHoldH", "holdH", "scanDays",
+    "tradesPerDay",
     "profitDays", "lossDays", "profitWeeks", "lossWeeks",
     "profitMonths", "lossMonths",
     "dayRatio", "weekRatio", "monthRatio",
 }
 INTEGER_FIELDS = {
-    "trades", "profitDays", "lossDays",
+    "trades", "scanDays", "profitDays", "lossDays",
     "profitWeeks", "lossWeeks", "profitMonths", "lossMonths",
 }
 
@@ -85,6 +90,10 @@ def update_rows(rows: list[dict], payload: dict) -> tuple[list[dict], int]:
         row["trades"] = int(scenario["n_trades"])
         row["winRatio"] = round(float(scenario["n_winRatio"]), 4)
         row["winHoldH"] = round(float(scenario["n_winHoldH"]), 2)
+        row["holdH"] = round(float(scenario["n_avgHoldH"]), 2)
+        row["scanDays"] = int(scenario.get("n_scanDays") or 345)
+        row["sample"] = "OOS"
+        row["oosStart"] = "2025-12-08"
         row["profitDays"] = int(scenario["n_profitDays"])
         row["lossDays"] = int(scenario["n_lossDays"])
         row["profitWeeks"] = int(scenario["n_profitWeeks"])
@@ -233,6 +242,12 @@ def main() -> None:
     html = replace_embedded(html, rows, len(rows))
     html_path.write_text(html, encoding="utf-8")
     print("index.html ROWS/META updated")
+
+    # Yeni sütun/CSV düzeni ve OOS gün sayılarıyla son senkron.
+    subprocess.run([sys.executable, "tools/add_trades_per_day.py"],
+                   cwd=DASH, check=True)
+    subprocess.run([sys.executable, "tools/auto_chosen.py"],
+                   cwd=DASH, check=True)
 
 
 if __name__ == "__main__":

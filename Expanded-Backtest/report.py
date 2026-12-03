@@ -19,17 +19,21 @@ from run_singular import _max_drawdown, _round
 INITIAL = INITIAL_TL
 
 
-def metrics(g: pd.DataFrame, capital: float = INITIAL) -> dict:
+def metrics(g: pd.DataFrame, capital: float = INITIAL,
+            scan_days: int = 0) -> dict:
     if g.empty:
         return {
             "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0,
             "avg_ret": 0.0, "retAll": 0.0, "ret2026": 0.0,
             "avg_ret2026": 0.0,
-            "winRatio": 0.0, "winHoldH": 0.0,
+            "winRatio": 0.0, "winHoldH": 0.0, "avgHoldH": 0.0,
             "profitDays": 0, "lossDays": 0, "maxDD": 0.0,
             "profitWeeks": 0, "lossWeeks": 0,
             "profitMonths": 0, "lossMonths": 0,
             "tp": 0, "sl": 0, "time": 0, "net_pnl_tl": 0.0,
+            "commission_tl": 0.0, "slippage_tl": 0.0,
+            "funding_tl": 0.0, "total_cost_tl": 0.0,
+            "avg_cost_tl": 0.0, "scanDays": int(scan_days),
             "symbols": 0,
         }
     win = g["net_pnl_tl"] > 0
@@ -54,6 +58,7 @@ def metrics(g: pd.DataFrame, capital: float = INITIAL) -> dict:
                         if year2026.any() else 0.0),
         "winRatio": wins / losses if losses else float(wins),
         "winHoldH": float(hold_h[win].mean()) if win.any() else 0.0,
+        "avgHoldH": float(hold_h.mean()),
         "profitDays": int((daily > 0).sum()),
         "lossDays": int((daily < 0).sum()),
         "profitWeeks": int((weekly > 0).sum()),
@@ -65,22 +70,32 @@ def metrics(g: pd.DataFrame, capital: float = INITIAL) -> dict:
         "sl": int((outcome == "SL").sum()),
         "time": int((outcome == "TIME").sum()),
         "net_pnl_tl": float(g["net_pnl_tl"].sum()),
+        "commission_tl": float(g["commission_tl"].sum()),
+        "slippage_tl": float(g["slippage_tl"].sum()),
+        "funding_tl": float(g["funding_tl"].sum()),
+        "total_cost_tl": float(g["total_cost_tl"].sum()),
+        "avg_cost_tl": float(g["total_cost_tl"].mean()),
+        "scanDays": int(scan_days),
         "symbols": int(g["symbol"].nunique()),
     }
 
 
-def prefixed(g: pd.DataFrame, prefix: str, capital: float) -> dict:
-    return {f"{prefix}{k}": v for k, v in metrics(g, capital).items()}
+def prefixed(g: pd.DataFrame, prefix: str, capital: float,
+             scan_days: int = 0) -> dict:
+    return {f"{prefix}{k}": v for k, v in metrics(g, capital, scan_days).items()}
 
 
 def simple(g: pd.DataFrame, capital: float) -> dict:
     if g.empty:
-        return {"trades": 0, "retAll": 0.0, "win_rate": 0.0, "avg_ret": 0.0}
+        return {"trades": 0, "retAll": 0.0, "win_rate": 0.0, "avg_ret": 0.0,
+                "avgHoldH": 0.0}
+    hold_h = (g["exit_time"] - g["entry_time"]).dt.total_seconds() / 3600.0
     return {
         "trades": int(len(g)),
         "retAll": float(g["net_pnl_tl"].sum() / capital * 100.0),
         "win_rate": float((g["net_pnl_tl"] > 0).mean()),
         "avg_ret": float(g["net_return_pct"].mean()),
+        "avgHoldH": float(hold_h.mean()),
     }
 
 
@@ -88,6 +103,12 @@ def aggregate(normal: pd.DataFrame, singular: pd.DataFrame, specs: list,
               meta: dict) -> dict:
     by_sid = {int(s.scenario_id): s for s in specs}
     singular_by_sid = {int(sid): g for sid, g in singular.groupby("scenario_id")}
+    scan_days = int(meta.get("scan_days") or 0)
+    if not scan_days:
+        scan_days = int(
+            (pd.Timestamp(meta["end"]).normalize()
+             - pd.Timestamp(meta["start"]).normalize()).days + 1
+        )
 
     scenarios = []
     for sid in sorted(by_sid):
@@ -104,8 +125,8 @@ def aggregate(normal: pd.DataFrame, singular: pd.DataFrame, specs: list,
             "blocked": int(len(ng) - len(sg)),
             "blocked_pct": float((len(ng) - len(sg)) / len(ng) * 100.0) if len(ng) else 0.0,
         }
-        row.update(prefixed(ng, "n_", INITIAL))
-        row.update(prefixed(sg, "s_", INITIAL))
+        row.update(prefixed(ng, "n_", INITIAL, scan_days))
+        row.update(prefixed(sg, "s_", INITIAL, scan_days))
         row["delta_retAll"] = row["s_retAll"] - row["n_retAll"]
         scenarios.append(row)
 
@@ -116,8 +137,8 @@ def aggregate(normal: pd.DataFrame, singular: pd.DataFrame, specs: list,
         cap = INITIAL * int(id_count.get(name, 1))
         row = {"scenario": name, "blocked": int(len(ng) - len(sg)),
                "blocked_pct": float((len(ng) - len(sg)) / len(ng) * 100.0) if len(ng) else 0.0}
-        row.update(prefixed(ng, "n_", cap))
-        row.update(prefixed(sg, "s_", cap))
+        row.update(prefixed(ng, "n_", cap, scan_days))
+        row.update(prefixed(sg, "s_", cap, scan_days))
         row["delta_retAll"] = row["s_retAll"] - row["n_retAll"]
         by_name.append(row)
 
@@ -128,8 +149,8 @@ def aggregate(normal: pd.DataFrame, singular: pd.DataFrame, specs: list,
         cap = INITIAL * int(id_count_strat.get(strat, 1))
         row = {"strategy": strat, "blocked": int(len(ng) - len(sg)),
                "blocked_pct": float((len(ng) - len(sg)) / len(ng) * 100.0) if len(ng) else 0.0}
-        row.update(prefixed(ng, "n_", cap))
-        row.update(prefixed(sg, "s_", cap))
+        row.update(prefixed(ng, "n_", cap, scan_days))
+        row.update(prefixed(sg, "s_", cap, scan_days))
         row["delta_retAll"] = row["s_retAll"] - row["n_retAll"]
         by_strategy.append(row)
 
@@ -151,7 +172,7 @@ def aggregate(normal: pd.DataFrame, singular: pd.DataFrame, specs: list,
     total_capital = INITIAL * int(normal["scenario_id"].nunique())
 
     def totals(df: pd.DataFrame) -> dict:
-        m = metrics(df, total_capital)
+        m = metrics(df, total_capital, scan_days)
         m["scenarios"] = int(df["scenario_id"].nunique())
         m["capital_tl"] = total_capital
         return m

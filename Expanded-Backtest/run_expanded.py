@@ -121,7 +121,8 @@ def merge(force: bool = False) -> None:
             continue
         frame = pd.read_parquet(files)
         total_raw += len(frame)
-        frame = add_pnl(frame) if "net_pnl_tl" not in frame.columns else frame
+        # Re-price cached candidates with the current cost model.
+        frame = add_pnl(frame)
         admitted = admit_portfolio(frame, MAX_OPEN) if len(frame) else frame
         total_accepted += len(admitted)
         if not admitted.empty:
@@ -167,6 +168,8 @@ def merge(force: bool = False) -> None:
         "strategies": int(normal["strategy"].nunique()),
         "start": str(normal["signal_time"].min()),
         "end": str(normal["exit_time"].max()),
+        "scan_days": int((normal["exit_time"].max().normalize()
+                          - normal["signal_time"].min().normalize()).days + 1),
         "timeframes": sorted(normal["timeframe"].unique().tolist()),
         "source": "D:/1mdatabinance/1m (526 coin 1m arşivi; 58 coin CSV+parquet)",
         "stake_tl": STAKE_TL,
@@ -176,7 +179,9 @@ def merge(force: bool = False) -> None:
         "max_concurrent_positions": 10,
         "admission": "Kronolojik sinyal; senaryo başına en fazla 10 eşzamanlı "
                      "10.000 TL pozisyon; aynı coin üst üste binebilir.",
-        "funding": "4h: 8 saatte %0,0108 sabit funding; 5m/15m/1h: funding yok.",
+        "commission": "4,5 bp/side (9 bp round trip).",
+        "slippage": "2 bp/side (4 bp round trip), raw fiyatlara karşı.",
+        "funding": "8 saatte %0,0108 sabit funding; 00:00/08:00/16:00 UTC settlementları, tüm timeframe'ler.",
         "unseen_symbol_handling": "Model symbol_map dışındaki coinler NaN "
                                   "kategori ile skorlanır.",
         "raw_candidates": int(total_raw),

@@ -10,11 +10,11 @@ import pandas as pd
 from numba import njit, prange
 
 from data import (
-    FEE_RATE,
+    COMMISSION_RATE,
     FUNDING_PER_8H,
     INITIAL_TL,
     MAX_OPEN,
-    SLIPPAGE_4H,
+    SLIPPAGE_RATE,
     STAKE_TL,
 )
 
@@ -166,32 +166,104 @@ def run_exits(
     return frame
 
 
+def _utc_seconds(values: pd.Series) -> np.ndarray:
+    """Return UTC epoch seconds for either timestamp representation.
+
+    Candidate frames store UTC milliseconds as int64.  The OOS trade
+    parquet files store naive Europe/Istanbul datetimes (UTC+3), so
+    datetime input is shifted back to UTC before counting funding events.
+    """
+    if pd.api.types.is_datetime64_any_dtype(values):
+        arr = values.to_numpy()
+        unit = np.datetime_data(arr.dtype)[0]
+        factor = {"s": 1, "ms": 1_000, "us": 1_000_000,
+                  "ns": 1_000_000_000}[unit]
+        return arr.view("int64") // factor - 3 * 3_600
+    return values.to_numpy(dtype="int64") // 1_000
+
+
+def _funding_events(entry_time: pd.Series, exit_time: pd.Series) -> np.ndarray:
+    """Count 00:00/08:00/16:00 UTC funding settlements crossed by a trade."""
+    entry_s = _utc_seconds(entry_time)
+    exit_s = _utc_seconds(exit_time)
+    first = ((entry_s // 28_800) + 1) * 28_800
+    return np.maximum(0, (exit_s - first) // 28_800 + 1).astype("int16")
+
+
 def add_pnl(frame: pd.DataFrame) -> pd.DataFrame:
+    """Attach a fully separated cost breakdown and net PnL to every trade.
+
+    Costs are accounted separately:
+      * commission_tl : 4.5 bp per side on entry and exit notional
+      * slippage_tl   : 2 bp per side, measured against raw prices
+      * funding_tl    : 0.0108% of stake per 8h funding settlement
+      * total_cost_tl : commission + slippage + funding
+    """
+    columns = (
+        "raw_entry_price", "entry_fill_price", "exit_fill_price",
+        "gross_pnl_tl", "commission_tl", "slippage_tl", "funding_tl",
+        "fees_tl", "total_cost_tl", "net_pnl_tl", "net_return_pct",
+        "hold_hours", "cost_bps", "outcome",
+    )
     if frame.empty:
-        for name in ("gross_pnl_tl", "fees_tl", "funding_tl", "net_pnl_tl",
-                     "net_return_pct", "outcome", "hold_hours"):
+        for name in columns:
             frame[name] = pd.Series(dtype="float64")
+        frame["funding_events"] = pd.Series(dtype="int16")
         return frame
+
     entry = frame["entry_price"].to_numpy(dtype="float64")
     exit_ = frame["exit_price"].to_numpy(dtype="float64")
-    ratio = exit_ / entry
-    gross = STAKE_TL * (ratio - 1.0)
-    fee_rate = frame["timeframe"].map(FEE_RATE).to_numpy(dtype="float64")
-    fees = fee_rate * (STAKE_TL + STAKE_TL * ratio)
-    hold_hours = (frame["exit_time"].to_numpy() - frame["entry_time"].to_numpy()) / 3_600_000.0
-    funding = np.where(
-        frame["timeframe"].to_numpy() == "4h",
-        FUNDING_PER_8H * STAKE_TL * hold_hours / 8.0,
-        0.0,
+    signal_close = (
+        frame["signal_close"].to_numpy(dtype="float64")
+        if "signal_close" in frame.columns
+        else entry
     )
-    net = gross - fees - funding
+    # The 4h candidate price already embeds the old entry slippage; use the
+    # signal close as the raw reference so the new 2 bp/side model is not
+    # double counted.  Other timeframes enter at the next 1m open.
+    timeframe = frame["timeframe"].astype(str).to_numpy()
+    raw_entry = np.where(timeframe == "4h", signal_close, entry)
+    entry_fill = raw_entry * (1.0 + SLIPPAGE_RATE)
+    exit_fill = exit_ * (1.0 - SLIPPAGE_RATE)
+
+    gross = STAKE_TL * (exit_ / raw_entry - 1.0)
+    gross_after_slippage = STAKE_TL * (exit_fill / entry_fill - 1.0)
+    slippage = gross - gross_after_slippage
+    commission = COMMISSION_RATE * (
+        STAKE_TL + STAKE_TL * exit_fill / entry_fill
+    )
+    funding_events = _funding_events(frame["entry_time"], frame["exit_time"])
+    funding = FUNDING_PER_8H * STAKE_TL * funding_events
+    fees = commission + slippage
+    total_cost = fees + funding
+    net = gross - total_cost
+
+    if pd.api.types.is_datetime64_any_dtype(frame["entry_time"]):
+        hold_hours = (
+            (frame["exit_time"] - frame["entry_time"]).dt.total_seconds()
+            / 3_600.0
+        )
+    else:
+        hold_hours = (
+            frame["exit_time"].to_numpy(dtype="int64")
+            - frame["entry_time"].to_numpy(dtype="int64")
+        ) / 3_600_000.0
+
     frame = frame.copy()
+    frame["raw_entry_price"] = raw_entry
+    frame["entry_fill_price"] = entry_fill
+    frame["exit_fill_price"] = exit_fill
     frame["gross_pnl_tl"] = gross
-    frame["fees_tl"] = fees
+    frame["commission_tl"] = commission
+    frame["slippage_tl"] = slippage
     frame["funding_tl"] = funding
+    frame["fees_tl"] = fees
+    frame["total_cost_tl"] = total_cost
     frame["net_pnl_tl"] = net
     frame["net_return_pct"] = net / STAKE_TL * 100.0
     frame["hold_hours"] = hold_hours
+    frame["funding_events"] = funding_events
+    frame["cost_bps"] = total_cost / STAKE_TL * 10_000.0
     frame["outcome"] = np.select(
         [frame["outcome_code"].to_numpy() == OUTCOME_TP,
          frame["outcome_code"].to_numpy() == OUTCOME_SL],
